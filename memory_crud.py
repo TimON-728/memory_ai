@@ -1,7 +1,7 @@
 import json
 from logical_block import parser
 
-def get_from_memory(query):
+def get_from_memory(query: str) -> str:
     print("Текущий JSON:", json.load(open('memory.json', encoding='utf-8')))
     try:
         with open('memory.json', 'r', encoding='utf-8') as file:

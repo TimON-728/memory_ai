@@ -1,7 +1,7 @@
 import json
 import networkx as nx
 
-def add_to_memory(key, conn, value, filename='memory.json'):
+def add_to_memory(key: str, conn: str, value: str, filename='memory.json') -> None:
     try:
         with open(filename, 'r', encoding='utf-8') as file:
             data = json.load(file)
@@ -22,7 +22,7 @@ class LogicalObject:
             self.connections[key] = value_1
     
 
-def find_all_conn(query_obj, conn_gr, visited):
+def find_all_conn(query_obj: str, conn_gr: nx.DiGraph, visited: set) -> None | str:
     try:
         with open('memory.json', 'r', encoding='utf-8') as file:
             data = json.load(file)
@@ -49,29 +49,22 @@ def find_all_conn(query_obj, conn_gr, visited):
         return "Ошибка: Файл поврежден и не является валидным JSON!"
 
 
-def find_shortest_path(conn_gr, query):
+def find_shortest_path(conn_gr: nx.DiGraph, query: list) -> tuple[bool, list]:
     try:
         if nx.has_path(conn_gr, source=query[1], target=query[2]):
             path = nx.shortest_path(conn_gr, source=query[1], target=query[2])
             relations = []
             strict_ops = ("<", ">", ">=", "<=")
 
-            relations.append(path[0])
-            try:
-                print("Ребро 2->1 до всех остальных рёбер:", conn_gr["2"]["1"]['relation'])
-            except:
-                print("Ещё не время")
+            relations.append(path[0]) #Это нужно для последующей логики. Получается такая логика ["1"] -> ["1", "<", "2"] -> ["1", "<", "2", "<", "3"]
             for i in range(len(path)-1):
                 v = path[i]
                 u = path[i+1]
-                print(conn_gr[v][u]['relation'])
-                print(f"Ребро от {v} к {u}:", conn_gr[v][u])
-                print(f"Все ребра из {v}:", list(conn_gr.out_edges(v, data=True)))
                 relations.append(conn_gr[v][u]['relation'])
                 relations.append(u)
 
             while len(relations) > 3:
-                if "==" in relations:
+                if "==" in relations: #== транзитивное правило, если 1 == А и В == А, то 1 == А
                     i = 0
                     while i < (len(relations)-1) and (len(relations) > 3):
                         if relations[i] == "==":
@@ -84,7 +77,7 @@ def find_shortest_path(conn_gr, query):
                     cnt_of_repeat = 0
                     i = 0
                     while i < (len(relations)-3):
-                        if relations[i] == relations[i+2]:
+                        if relations[i] == relations[i+2]: #Одинаковые опператоры сравнения тоже транзитивны, если 1 < C и C < 3, то 1 < 3
                             relations.remove(relations[i])
                             relations.remove(relations[i])
                             cnt_of_repeat += 1
@@ -101,12 +94,12 @@ def find_shortest_path(conn_gr, query):
             return True, relations
             
         else:
-            return False, relations
+            return False, []
     except:
         return False, []
 
 
-def resolve_query(conn_gr, query):
+def resolve_query(conn_gr: nx.DiGraph, query: list) -> tuple[nx.DiGraph, bool, str]:
     revers_conn = {
         "==": "==", 
         "!=": "!=", 
@@ -127,10 +120,10 @@ def resolve_query(conn_gr, query):
         else:
             return conn_gr, False, f'Нет кратчайшего пути {relations}'
     else:
-        return conn_gr, False, []
+        return conn_gr, False, ""
 
 
-def parser(query):
+def parser(query: list) -> str:
     if query[0] == '?':
         try:
             conn_gr = nx.DiGraph()
@@ -164,3 +157,5 @@ def parser(query):
             return "Ошибка: Файл memory.json не найден!"
         except json.JSONDecodeError:
             return "Ошибка: Файл поврежден и не является валидным JSON!"
+    else:
+        return "Запрос не по типу"
