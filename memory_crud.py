@@ -2,6 +2,7 @@ import json
 from logical_block import parser
 
 def get_from_memory(query):
+    print("Текущий JSON:", json.load(open('memory.json', encoding='utf-8')))
     try:
         with open('memory.json', 'r', encoding='utf-8') as file:
             data = json.load(file)
@@ -9,7 +10,8 @@ def get_from_memory(query):
             result = list(query.split())
             
             print('Думаю...')
-            parser(result)
+            
+            return parser(result)
                 
     except FileNotFoundError:
         return "Ошибка: Файл memory.json не найден!"

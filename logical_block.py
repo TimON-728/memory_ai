@@ -37,6 +37,7 @@ def find_all_conn(query_obj, conn_gr, visited):
 
             for key, value in obj_1.connections.items():
                 conn_gr.add_edge(obj_1.value, key, relation=value)
+                print(obj_1.value, value, key)
 
                 find_all_conn(key, conn_gr, visited)
 
@@ -48,64 +49,118 @@ def find_all_conn(query_obj, conn_gr, visited):
         return "Ошибка: Файл поврежден и не является валидным JSON!"
 
 
+def find_shortest_path(conn_gr, query):
+    try:
+        if nx.has_path(conn_gr, source=query[1], target=query[2]):
+            path = nx.shortest_path(conn_gr, source=query[1], target=query[2])
+            relations = []
+            strict_ops = ("<", ">", ">=", "<=")
+
+            relations.append(path[0])
+            try:
+                print("Ребро 2->1 до всех остальных рёбер:", conn_gr["2"]["1"]['relation'])
+            except:
+                print("Ещё не время")
+            for i in range(len(path)-1):
+                v = path[i]
+                u = path[i+1]
+                print(conn_gr[v][u]['relation'])
+                print(f"Ребро от {v} к {u}:", conn_gr[v][u])
+                print(f"Все ребра из {v}:", list(conn_gr.out_edges(v, data=True)))
+                relations.append(conn_gr[v][u]['relation'])
+                relations.append(u)
+
+            while len(relations) > 3:
+                if "==" in relations:
+                    i = 0
+                    while i < (len(relations)-1) and (len(relations) > 3):
+                        if relations[i] == "==":
+                            relations.remove(relations[i])
+                            relations.remove(relations[i])
+                        else:
+                            i += 1
+
+                elif any(relations.count(op) >= 2 for op in strict_ops):
+                    cnt_of_repeat = 0
+                    i = 0
+                    while i < (len(relations)-3):
+                        if relations[i] == relations[i+2]:
+                            relations.remove(relations[i])
+                            relations.remove(relations[i])
+                            cnt_of_repeat += 1
+                        else:
+                            i += 1
+
+                    if cnt_of_repeat == 0:
+                        break
+                else:
+                    break
+
+            relations[-1] = query[2] #Так как последний узел - это точно наш запрос, но при условном [..."1", "==", "A"] А заменится на 1, то можно просто поменять
+
+            return True, relations
+            
+        else:
+            return False, relations
+    except:
+        return False, []
+
+
+def resolve_query(conn_gr, query):
+    revers_conn = {
+        "==": "==", 
+        "!=": "!=", 
+        ">": "<",
+        ">=": "<=", 
+        "<": ">",
+        "<=": ">="}
+    visited = set()
+
+    find_all_conn(query[1], conn_gr, visited)
+    has_shortest_path, relations = find_shortest_path(conn_gr, query)
+
+    if has_shortest_path:
+        if len(relations) == 3:
+            add_to_memory(relations[0], relations[1], relations[2])
+            add_to_memory(relations[2], revers_conn[relations[1]], relations[0])
+            return conn_gr, True, f"{relations}, a"
+        else:
+            return conn_gr, False, f'Нет кратчайшего пути {relations}'
+    else:
+        return conn_gr, False, []
+
+
 def parser(query):
     if query[0] == '?':
         try:
-            with open('memory.json', 'r', encoding='utf-8') as file:
-                data = json.load(file) 
-                
-                conn_gr = nx.Graph()
-                visited = set()
+            conn_gr = nx.DiGraph()
+            conn_gr, has_shortest_path, relation = resolve_query(conn_gr, query)
 
-                find_all_conn(query[1], conn_gr, visited)
-
-            if nx.has_path(conn_gr, source=query[1], target=query[2]):
-                print("Путь существует!") 
-                
-                path = nx.shortest_path(conn_gr, source=query[1], target=query[2])
-                relations = []
-                strict_ops = ("<", ">", ">=", "<=")
-
-                relations.append(path[0])
-                for i in range(len(path)-1):
-                    v = path[i]
-                    u = path[i+1]
-                    relations.append(conn_gr[u][v]['relation'])
-                    relations.append(u)
-                    print(relations)
-
-                while len(relations) > 3:
-                    if "==" in relations:
-                        i = 0
-                        while i < (len(relations)-1) and relations.count("==") > 1:
-                            if relations[i] == "==":
-                                relations.remove(relations[i])
-                                relations.remove(relations[i])
-
-                            i += 1
-                    elif any(relations.count(op) >= 2 for op in strict_ops):
-                        cnt_of_repeat = 0
-                        for i in range(len(relations)-3):
-                            if relations[i] == relations[i+2]:
-                                relations.remove(relations[i])
-                                relations.remove(relations[i])
-                        if cnt_of_repeat == 0:
-                            break
-                    else:
-                        break
-
-                if len(relations) == 3:
-                    print(relations[1])
-                    add_to_memory(relations[0], relations[1], relations[2])
-                else:
-                    print("Не удалось найти точное отношение")
-                    print(relations)
-
+            if has_shortest_path:
+                return relation            
             else:
-                print("Связи нет")
+                reversed_gr = nx.reverse(conn_gr)
+
+                conn_gr = nx.DiGraph()
+                query[1], query[2] = query[2], query[1]
+
+                conn_gr, has_shortest_path, relation = resolve_query(conn_gr, query)
+
+                if has_shortest_path:
+                    return relation
+                
+                else:
+                    full_gr = nx.compose(conn_gr, reversed_gr)
+
+                    conn_gr, has_shortest_path, relation = resolve_query(full_gr, query)
+
+                    if has_shortest_path:
+                        return relation
+                    
+                    else:
+                        return 'Нет пути'
                     
         except FileNotFoundError:
             return "Ошибка: Файл memory.json не найден!"
         except json.JSONDecodeError:
             return "Ошибка: Файл поврежден и не является валидным JSON!"
-        
