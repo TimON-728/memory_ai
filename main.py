@@ -1,7 +1,8 @@
-from memory_crud import get_from_memory
+from parser import parser
 
 query = input("Введите пример: ")
+result = list(query.split())
+            
+print('Думаю...')
 
-result = get_from_memory(query)
-
-print(result)
+print(parser(result))
