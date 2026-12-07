@@ -28,7 +28,6 @@ def parser(query: list) -> str:
 
                     if has_shortest_path:
                         return relation
-                    
                     else:
                         return 'Нет пути'
                     

@@ -1,7 +1,40 @@
 import json
 import networkx as nx
 
-def add_to_memory(key: str, conn: str, value: str, filename='memory.json') -> None:
+
+RULES_REGISTRY = {
+    "==": {
+        "reverse": "==",
+        "can_combine_with": {"==": "==", ">": ">", "<": "<", ">=": ">=", "<=": "<=", "is_a": "is_a", "part_of": "part_of"}
+    },
+    ">": {   
+        "reverse": "<",
+        "can_combine_with": {">": ">", ">=": ">", "==": ">"}
+    },
+    ">=" : {
+        "reverse": "<=",
+        "can_combine_with": {">=": ">=", ">": ">", "==": ">="}
+    },
+    "<": {
+        "reverse": ">",
+        "can_combine_with": {"<": "<", "<=": "<", "==": "<"}
+    },
+    "<=": {
+        "reverse": ">=",
+        "can_combine_with": {"<=": "<=", "<": "<", "==": "<="}
+    },
+    "is_a": {
+        "reverse": None,
+        "can_combine_with": {"is_a": "is_a", "==": "is_a"}
+    },
+    "part_of": {
+        "reverse": None,
+        "can_combine_with": {"part_of": "part_of", "==": "part_of"}
+    }
+}
+
+
+def add_to_memory(key: str, conn: str | None, value: str, filename='memory.json') -> None:
     try:
         with open(filename, 'r', encoding='utf-8') as file:
             data = json.load(file)
@@ -54,7 +87,6 @@ def find_shortest_path(conn_gr: nx.DiGraph, query: list) -> tuple[bool, list]:
         if nx.has_path(conn_gr, source=query[1], target=query[2]):
             path = nx.shortest_path(conn_gr, source=query[1], target=query[2])
             relations = []
-            strict_ops = ("<", ">", ">=", "<=")
 
             relations.append(path[0]) #Это нужно для последующей логики. Получается такая логика ["1"] -> ["1", "<", "2"] -> ["1", "<", "2", "<", "3"]
             for i in range(len(path)-1):
@@ -64,29 +96,21 @@ def find_shortest_path(conn_gr: nx.DiGraph, query: list) -> tuple[bool, list]:
                 relations.append(u)
 
             while len(relations) > 3:
-                if "==" in relations: #== транзитивное правило, если 1 == А и В == А, то 1 == А
-                    i = 0
-                    while i < (len(relations)-1) and (len(relations) > 3):
-                        if relations[i] == "==":
-                            relations.remove(relations[i])
-                            relations.remove(relations[i])
-                        else:
-                            i += 1
+                cnt_of_repeat = 0
+                i = 0
+                while i < (len(relations)-3):
+                    if (relations[i] in RULES_REGISTRY) and (relations[i+2] in RULES_REGISTRY[relations[i]]["can_combine_with"]): #Заменяем два опператора и переменную между ними на другой из can_combine_with
+                        result_op = RULES_REGISTRY[relations[i]]["can_combine_with"][relations[i+2]]
 
-                elif any(relations.count(op) >= 2 for op in strict_ops):
-                    cnt_of_repeat = 0
-                    i = 0
-                    while i < (len(relations)-3):
-                        if relations[i] == relations[i+2]: #Одинаковые опператоры сравнения тоже транзитивны, если 1 < C и C < 3, то 1 < 3
-                            relations.remove(relations[i])
-                            relations.remove(relations[i])
-                            cnt_of_repeat += 1
-                        else:
-                            i += 1
+                        relations[i] = result_op
+                        del relations[i+2]
+                        del relations[i+1]
+                        
+                        cnt_of_repeat += 1
+                    else: 
+                        i += 1
 
-                    if cnt_of_repeat == 0:
-                        break
-                else:
+                if cnt_of_repeat == 0:
                     break
 
             relations[-1] = query[2] #Так как последний узел - это точно наш запрос, но при условном [..."1", "==", "A"] А заменится на 1, то можно просто поменять
@@ -95,18 +119,13 @@ def find_shortest_path(conn_gr: nx.DiGraph, query: list) -> tuple[bool, list]:
             
         else:
             return False, []
-    except:
+    except nx.NetworkXNoPath:
+        return False, []
+    except Exception as e:
+        print(f"Ошибка ({type(e).__name__}): {e}")
         return False, []
 
-
 def resolve_query(conn_gr: nx.DiGraph, query: list) -> tuple[nx.DiGraph, bool, str]:
-    revers_conn = {
-        "==": "==", 
-        "!=": "!=", 
-        ">": "<",
-        ">=": "<=", 
-        "<": ">",
-        "<=": ">="}
     visited = set()
 
     find_all_conn(query[1], conn_gr, visited)
@@ -115,8 +134,9 @@ def resolve_query(conn_gr: nx.DiGraph, query: list) -> tuple[nx.DiGraph, bool, s
     if has_shortest_path:
         if len(relations) == 3:
             add_to_memory(relations[0], relations[1], relations[2])
-            add_to_memory(relations[2], revers_conn[relations[1]], relations[0])
-            return conn_gr, True, f"{relations}, a"
+            if RULES_REGISTRY[relations[1]]["reverse"] is not None:
+                add_to_memory(relations[2], RULES_REGISTRY[relations[1]]["reverse"], relations[0])
+            return conn_gr, True, f"{relations}"
         else:
             return conn_gr, False, f'Нет кратчайшего пути {relations}'
     else:
