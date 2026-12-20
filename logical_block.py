@@ -1,7 +1,6 @@
 import json
 import networkx as nx
 
-
 RULES_REGISTRY = {
     "==": {
         "reverse": "==",
@@ -32,6 +31,13 @@ RULES_REGISTRY = {
         "can_combine_with": {"part_of": "part_of", "==": "part_of"}
     }
 }
+
+# logical_block.py
+# Здесь определяются функции для работы с памятью и графами, которые используются в операторах логики.
+# 1. add_to_memory      — запись факта в JSON
+# 2. find_all_conn      — построение графа из памяти
+# 3. find_shortest_path — поиск и сокращение пути
+# 4. resolve_query      — обработка запроса (прямой/обратный/склейка)
 
 
 def add_to_memory(key: str, conn: str | None, value: str, filename='memory.json') -> None:
@@ -70,7 +76,6 @@ def find_all_conn(query_obj: str, conn_gr: nx.DiGraph, visited: set) -> None | s
 
             for key, value in obj_1.connections.items():
                 conn_gr.add_edge(obj_1.value, key, relation=value)
-                print(obj_1.value, value, key)
 
                 find_all_conn(key, conn_gr, visited)
 
@@ -82,18 +87,25 @@ def find_all_conn(query_obj: str, conn_gr: nx.DiGraph, visited: set) -> None | s
         return "Ошибка: Файл поврежден и не является валидным JSON!"
 
 
+def take_shortcut(conn_gr: nx.DiGraph, path: list) -> list:
+    relations = []
+    
+    relations.append(path[0]) #Это нужно для последующей логики. Получается такая логика ["1"] -> ["1", "<", "2"] -> ["1", "<", "2", "<", "3"]
+    for i in range(len(path)-1):
+        v = path[i]
+        u = path[i+1]
+        relations.append(conn_gr[v][u]['relation'])
+        relations.append(u)
+
+    return relations
+
+
 def find_shortest_path(conn_gr: nx.DiGraph, query: list) -> tuple[bool, list]:
     try:
         if nx.has_path(conn_gr, source=query[1], target=query[2]):
             path = nx.shortest_path(conn_gr, source=query[1], target=query[2])
-            relations = []
 
-            relations.append(path[0]) #Это нужно для последующей логики. Получается такая логика ["1"] -> ["1", "<", "2"] -> ["1", "<", "2", "<", "3"]
-            for i in range(len(path)-1):
-                v = path[i]
-                u = path[i+1]
-                relations.append(conn_gr[v][u]['relation'])
-                relations.append(u)
+            relations = take_shortcut(conn_gr, path)
 
             while len(relations) > 3:
                 cnt_of_repeat = 0
@@ -124,6 +136,7 @@ def find_shortest_path(conn_gr: nx.DiGraph, query: list) -> tuple[bool, list]:
     except Exception as e:
         print(f"Ошибка ({type(e).__name__}): {e}")
         return False, []
+    
 
 def resolve_query(conn_gr: nx.DiGraph, query: list) -> tuple[nx.DiGraph, bool, str]:
     visited = set()

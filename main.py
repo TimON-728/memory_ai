@@ -1,8 +1,12 @@
 from parser import parser
 
-query = input("Введите пример: ")
-result = list(query.split())
-            
-print('Думаю...')
 
-print(parser(result))
+def main(query):                
+    print('Думаю...')
+
+    print(parser(query))
+
+
+if __name__ == "__main__":
+    query = input("Введите пример: ")
+    main(query)

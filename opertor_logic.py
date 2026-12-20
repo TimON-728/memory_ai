@@ -1,0 +1,224 @@
+# Здесь определяются функции опператоров, которые может вернуть нейропарсер
+
+import networkx as nx
+import json
+from logical_block import resolve_query, find_all_conn, take_shortcut
+
+
+def add_to_long_context(key: str, conn: str, value: str, filename='context.json') -> None:
+    try:
+        with open(filename, 'r', encoding='utf-8') as file:
+            data = json.load(file)
+    except FileNotFoundError:
+        data = {"short_context": {}, "long_context": {}}
+    except json.JSONDecodeError:
+        data = {"short_context": {}, "long_context": {}}
+
+    # Убедимся, что ключи есть (на случай, если файл был без них)
+    data.setdefault("short_context", {})
+    data.setdefault("long_context", {})
+
+    data["long_context"][key] = {"connection": conn, "value": value}
+
+    with open(filename, 'w', encoding='utf-8') as file:
+        json.dump(data, file, indent=4, ensure_ascii=False)
+
+
+def add_to_short_context(user_query: str, answer: str, filename='context.json') -> None:
+    try:
+        with open(filename, 'r', encoding='utf-8') as file:
+            data = json.load(file)
+    except FileNotFoundError:
+        data = {"short_context": {}, "long_context": {}}
+    except json.JSONDecodeError:
+        data = {"short_context": {}, "long_context": {}}
+
+    data.setdefault("short_context", {})
+    data.setdefault("long_context", {})
+
+    data["short_context"][user_query] = {"answer": answer}
+
+    with open(filename, 'w', encoding='utf-8') as file:
+        json.dump(data, file, indent=4, ensure_ascii=False)
+
+def search_query(query: list) -> str:
+    try:
+        conn_gr = nx.DiGraph()
+        conn_gr, has_shortest_path, relation = resolve_query(conn_gr, query)
+
+        if has_shortest_path:
+            add_to_short_context(" ".join(query), relation)
+            return relation
+        else:
+            reversed_gr = nx.reverse(conn_gr)
+
+            conn_gr = nx.DiGraph()
+            query[1], query[2] = query[2], query[1]
+
+            conn_gr, has_shortest_path, relation = resolve_query(conn_gr, query)
+
+            if has_shortest_path:
+                query[1], query[2] = query[2], query[1]
+                add_to_short_context(" ".join(query), relation)
+                return relation
+            else:
+                full_gr = nx.compose(conn_gr, reversed_gr)
+
+                conn_gr, has_shortest_path, relation = resolve_query(full_gr, query)
+
+                if has_shortest_path:
+                    query[1], query[2] = query[2], query[1]
+                    add_to_short_context(" ".join(query), relation)
+                    return relation
+                else:
+                    return 'Нет пути'
+                
+    except FileNotFoundError:
+        return "Ошибка: Файл memory.json не найден!"
+    except json.JSONDecodeError:
+        return "Ошибка: Файл поврежден и не является валидным JSON!"
+    except Exception as e:
+        return f"Произошла ошибка: {str(e)}"
+
+
+def path_query(query: list) -> str:
+    try:
+        conn_gr = nx.DiGraph()
+        find_all_conn(query[1], conn_gr, set())
+
+        if nx.has_path(conn_gr, source=query[1], target=query[2]):
+            path = nx.shortest_path(conn_gr, source=query[1], target=query[2])
+
+            print(f"Найден путь: {path}")
+            print(take_shortcut(conn_gr, path))
+            relations = take_shortcut(conn_gr, path)
+
+            add_to_short_context(" ".join(query), f"{relations}")
+            return f"{relations}"
+        else:
+            reversed_gr = nx.reverse(conn_gr)
+
+            conn_gr = nx.DiGraph()
+            query[1], query[2] = query[2], query[1]
+
+            find_all_conn(query[2], conn_gr, set())
+
+            if nx.has_path(conn_gr, source=query[1], target=query[2]):
+                path = nx.shortest_path(conn_gr, source=query[1], target=query[2])
+
+                print(f"Найден путь: {path}")
+                print(take_shortcut(conn_gr, path))
+                relations = take_shortcut(conn_gr, path)
+
+                query[1], query[2] = query[2], query[1]
+                add_to_short_context(" ".join(query), f"{relations}")
+                return f"{relations}"
+            else:
+                full_gr = nx.compose(conn_gr, reversed_gr)
+
+                if nx.has_path(full_gr, source=query[1], target=query[2]):
+                    path = nx.shortest_path(full_gr, source=query[1], target=query[2])
+
+                    print(f"Найден путь: {path}")
+                    print(take_shortcut(full_gr, path))
+                    relations = take_shortcut(full_gr, path)
+
+                    query[1], query[2] = query[2], query[1]
+                    add_to_short_context(" ".join(query), f"{relations}")
+                    return f"{relations}"
+                else:
+                    return 'Нет пути'
+                
+    except FileNotFoundError:
+        return "Ошибка: Файл memory.json не найден!"
+    except json.JSONDecodeError:
+        return "Ошибка: Файл поврежден и не является валидным JSON!"
+    except Exception as e:
+        return f"Произошла ошибка: {str(e)}"
+
+
+def check_query(query: list) -> str:
+    try:
+        original_query = query.copy()
+        op = query[2]
+        del query[2]
+
+        conn_gr = nx.DiGraph()
+        conn_gr, has_shortest_path, relation = resolve_query(conn_gr, query)
+
+        if has_shortest_path:
+            if len(relation.split()) == 3 and relation.split()[1] == op:
+                add_to_short_context(" ".join(original_query), f"Да, {relation}")
+                return f"Да, {relation}"
+            
+            elif len(relation.split()) == 3 and relation.split()[1] != op:
+                add_to_short_context(" ".join(original_query), f"Нет, {relation}")
+                return f"Нет, {relation}"
+            
+            else:
+                add_to_short_context(" ".join(original_query), f"Не могу проверить, так как найденная связь слишком сложная: {relation}")
+                return f"Не могу проверить, так как найденная связь слишком сложная: {relation}"
+            
+        else:
+            reversed_gr = nx.reverse(conn_gr)
+
+            conn_gr = nx.DiGraph()
+            query[1], query[2] = query[2], query[1]
+
+            conn_gr, has_shortest_path, relation = resolve_query(conn_gr, query)
+
+            if has_shortest_path:
+                query[1], query[2] = query[2], query[1]
+                if len(relation.split()) == 3 and relation.split()[1] == op:
+                    add_to_short_context(" ".join(original_query), f"Да, {relation}")
+                    return f"Да, {relation}"
+                
+                elif len(relation.split()) == 3 and relation.split()[1] != op:
+                    add_to_short_context(" ".join(original_query), f"Нет, {relation}")
+                    return f"Нет, {relation}"
+                
+                else:
+                    add_to_short_context(" ".join(original_query), f"Не могу проверить, так как найденная связь слишком сложная: {relation}")
+                    return f"Не могу проверить, так как найденная связь слишком сложная: {relation}"
+            
+            else:
+                full_gr = nx.compose(conn_gr, reversed_gr)
+
+                conn_gr, has_shortest_path, relation = resolve_query(full_gr, query)
+
+                query[1], query[2] = query[2], query[1]
+
+                if has_shortest_path:
+                    if len(relation.split()) == 3 and relation.split()[1] == op:
+                        add_to_short_context(" ".join(original_query), f"Да, {relation}")
+                        return f"Да, {relation}"
+                    elif len(relation.split()) == 3 and relation.split()[1] != op:
+                        add_to_short_context(" ".join(original_query), f"Нет, {relation}")
+                        return f"Нет, {relation}"
+                    else:
+                        add_to_short_context(" ".join(original_query), f"Не могу проверить, так как найденная связь слишком сложная: {relation}")
+                        return f"Не могу проверить, так как найденная связь слишком сложная: {relation}"
+                else:
+                    add_to_short_context(" ".join(original_query), "Не могу проверить, так как связь не найдена")
+                    return "Не могу проверить, так как связь не найдена"
+                
+    except FileNotFoundError:
+        return "Ошибка: Файл memory.json не найден!"
+    except json.JSONDecodeError:
+        return "Ошибка: Файл поврежден и не является валидным JSON!"
+    except Exception as e:
+        return f"Произошла ошибка: {str(e)}"
+
+
+def remember_query(query: list) -> str:
+    try:
+        add_to_long_context(query[1], query[2], query[3])
+        add_to_short_context(" ".join(query), f"Запомнил: {query[1]} {query[2]} {query[3]}") 
+        return f"Запомнил: {query[1]} {query[2]} {query[3]}"
+    except FileNotFoundError:
+        return "Ошибка: Файл context.json не найден!"
+    except json.JSONDecodeError:
+        return "Ошибка: Файл поврежден и не является валидным JSON!"
+    except Exception as e:
+        return f"Произошла ошибка: {str(e)}"
+
