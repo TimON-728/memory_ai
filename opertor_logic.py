@@ -2,7 +2,7 @@
 
 import networkx as nx
 import json
-from logical_block import resolve_query, find_all_conn, take_shortcut
+from logical_block import resolve_query, find_all_conn, take_shortcut, RULES_REGISTRY
 
 
 def add_to_long_context(key: str, conn: str, value: str, filename='context.json') -> None:
@@ -17,6 +17,7 @@ def add_to_long_context(key: str, conn: str, value: str, filename='context.json'
     # Убедимся, что ключи есть (на случай, если файл был без них)
     data.setdefault("short_context", {})
     data.setdefault("long_context", {})
+    data["long_context"].setdefault(key, {})
 
     data["long_context"][key] = {"connection": conn, "value": value}
 
@@ -33,8 +34,15 @@ def add_to_short_context(user_query: str, answer: str, filename='context.json') 
     except json.JSONDecodeError:
         data = {"short_context": {}, "long_context": {}}
 
+    if len(data["short_context"]) >= 20:
+        # Удаляем самый старый элемент (первый добавленный)
+        oldest_key = next(iter(data["short_context"]), None)
+        if oldest_key:
+            del data["short_context"][oldest_key]
+
     data.setdefault("short_context", {})
     data.setdefault("long_context", {})
+    data["short_context"].setdefault(user_query, {})
 
     data["short_context"][user_query] = {"answer": answer}
 
@@ -50,7 +58,10 @@ def search_query(query: list) -> str:
             add_to_short_context(" ".join(query), relation)
             return relation
         else:
-            reversed_gr = nx.reverse(conn_gr)
+            reversed_gr = nx.reverse(conn_gr, copy=True)
+
+            for _, __, data in reversed_gr.edges(data=True):
+                data["relation"] = RULES_REGISTRY[data["relation"]]["reverse"]
 
             conn_gr = nx.DiGraph()
             query[1], query[2] = query[2], query[1]
@@ -81,54 +92,57 @@ def search_query(query: list) -> str:
         return f"Произошла ошибка: {str(e)}"
 
 
+
 def path_query(query: list) -> str:
     try:
         conn_gr = nx.DiGraph()
         find_all_conn(query[1], conn_gr, set())
 
-        if nx.has_path(conn_gr, source=query[1], target=query[2]):
-            path = nx.shortest_path(conn_gr, source=query[1], target=query[2])
+        # Этап 1: прямой поиск
+        if conn_gr.has_node(query[2]) and nx.has_path(conn_gr, query[1], query[2]):
+            graph = conn_gr
 
-            print(f"Найден путь: {path}")
-            print(take_shortcut(conn_gr, path))
-            relations = take_shortcut(conn_gr, path)
-
-            add_to_short_context(" ".join(query), f"{relations}")
-            return f"{relations}"
         else:
-            reversed_gr = nx.reverse(conn_gr)
+            reversed_gr = nx.reverse(conn_gr, copy=True)
 
+            for _, __, data in reversed_gr.edges(data=True):
+                data["relation"] = RULES_REGISTRY[data["relation"]]["reverse"]
+
+            # Этап 2: обратный поиск
             conn_gr = nx.DiGraph()
             query[1], query[2] = query[2], query[1]
 
-            find_all_conn(query[2], conn_gr, set())
+            find_all_conn(query[1], conn_gr, set())
 
-            if nx.has_path(conn_gr, source=query[1], target=query[2]):
-                path = nx.shortest_path(conn_gr, source=query[1], target=query[2])
+            if conn_gr.has_node(query[2]) and nx.has_path(conn_gr, query[1], query[2]):
+                graph = conn_gr
 
-                print(f"Найден путь: {path}")
-                print(take_shortcut(conn_gr, path))
-                relations = take_shortcut(conn_gr, path)
-
-                query[1], query[2] = query[2], query[1]
-                add_to_short_context(" ".join(query), f"{relations}")
-                return f"{relations}"
             else:
+                # Этап 3: объединение графов
                 full_gr = nx.compose(conn_gr, reversed_gr)
 
-                if nx.has_path(full_gr, source=query[1], target=query[2]):
-                    path = nx.shortest_path(full_gr, source=query[1], target=query[2])
-
-                    print(f"Найден путь: {path}")
-                    print(take_shortcut(full_gr, path))
-                    relations = take_shortcut(full_gr, path)
-
-                    query[1], query[2] = query[2], query[1]
-                    add_to_short_context(" ".join(query), f"{relations}")
-                    return f"{relations}"
+                if full_gr.has_node(query[2]) and nx.has_path(full_gr, query[1], query[2]):
+                    graph = full_gr
                 else:
-                    return 'Нет пути'
-                
+                    query[1], query[2] = query[2], query[1]
+                    return "Нет пути"
+
+        path = nx.shortest_path(
+            graph,
+            source=query[1],
+            target=query[2]
+        )
+
+        print(f"Найден путь: {path}")
+
+        relations = take_shortcut(graph, path)
+        print(relations)
+
+        add_to_short_context(" ".join(query), str(relations))
+
+        query[1], query[2] = query[2], query[1]
+        return str(relations)
+
     except FileNotFoundError:
         return "Ошибка: Файл memory.json не найден!"
     except json.JSONDecodeError:
@@ -137,11 +151,14 @@ def path_query(query: list) -> str:
         return f"Произошла ошибка: {str(e)}"
 
 
+
 def check_query(query: list) -> str:
     try:
         original_query = query.copy()
         op = query[2]
         del query[2]
+
+        print(f"Проверка связи: {query[1]} {op} {query[2]}")
 
         conn_gr = nx.DiGraph()
         conn_gr, has_shortest_path, relation = resolve_query(conn_gr, query)
@@ -160,8 +177,10 @@ def check_query(query: list) -> str:
                 return f"Не могу проверить, так как найденная связь слишком сложная: {relation}"
             
         else:
-            reversed_gr = nx.reverse(conn_gr)
-
+            reversed_gr = nx.reverse(conn_gr, copy=True)
+            
+            for _, __, data in reversed_gr.edges(data=True):
+                data["relation"] = RULES_REGISTRY[data["relation"]]["reverse"]
             conn_gr = nx.DiGraph()
             query[1], query[2] = query[2], query[1]
 

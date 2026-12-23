@@ -4,13 +4,23 @@ import networkx as nx
 RULES_REGISTRY = {
     "==": {
         "reverse": "==",
-        "can_combine_with": {"==": "==", ">": ">", "<": "<", ">=": ">=", "<=": "<=", "is_a": "is_a", "part_of": "part_of"}
+        "can_combine_with": {
+            "==": "==",
+            ">": ">",
+            "<": "<",
+            ">=": ">=",
+            "<=": "<=",
+            "is_a": "is_a",
+            "part_of": "part_of",
+            "has_instance": "has_instance",
+            "contains": "contains"
+        }
     },
-    ">": {   
+    ">": {
         "reverse": "<",
         "can_combine_with": {">": ">", ">=": ">", "==": ">"}
     },
-    ">=" : {
+    ">=": {
         "reverse": "<=",
         "can_combine_with": {">=": ">=", ">": ">", "==": ">="}
     },
@@ -23,12 +33,26 @@ RULES_REGISTRY = {
         "can_combine_with": {"<=": "<=", "<": "<", "==": "<="}
     },
     "is_a": {
-        "reverse": None,
+        "reverse": "has_instance",
         "can_combine_with": {"is_a": "is_a", "==": "is_a"}
     },
+    "has_instance": {
+        "reverse": "is_a",
+        "can_combine_with": {
+            "has_instance": "has_instance",
+            "==": "has_instance"
+        }
+    },
     "part_of": {
-        "reverse": None,
+        "reverse": "contains",
         "can_combine_with": {"part_of": "part_of", "==": "part_of"}
+    },
+    "contains": {
+        "reverse": "part_of",
+        "can_combine_with": {
+            "contains": "contains",
+            "==": "contains"
+        }
     }
 }
 
@@ -47,6 +71,7 @@ def add_to_memory(key: str, conn: str | None, value: str, filename='memory.json'
     except FileNotFoundError:
         data = {}
 
+    data.setdefault(key, {})
     data[key][value] = conn
 
     with open(filename, 'w', encoding='utf-8') as file:
