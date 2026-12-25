@@ -92,7 +92,6 @@ def search_query(query: list) -> str:
         return f"Произошла ошибка: {str(e)}"
 
 
-
 def path_query(query: list) -> str:
     try:
         conn_gr = nx.DiGraph()
@@ -151,13 +150,12 @@ def path_query(query: list) -> str:
         return f"Произошла ошибка: {str(e)}"
 
 
-
 def check_query(query: list) -> str:
     try:
         original_query = query.copy()
         op = query[2]
         del query[2]
-
+        
         print(f"Проверка связи: {query[1]} {op} {query[2]}")
 
         conn_gr = nx.DiGraph()
@@ -241,3 +239,20 @@ def remember_query(query: list) -> str:
     except Exception as e:
         return f"Произошла ошибка: {str(e)}"
 
+
+def definition_query(query: list) -> str:
+    try:
+        conn_gr = nx.DiGraph()
+        conn_gr, has_shortest_path, relation = resolve_query(conn_gr, query)
+
+        if has_shortest_path:
+            add_to_short_context(" ".join(query), relation)
+            return relation
+        else:
+            return 'Нет определения'
+    except FileNotFoundError:
+        return "Ошибка: Файл memory.json не найден!"
+    except json.JSONDecodeError:
+        return "Ошибка: Файл поврежден и не является валидным JSON!"
+    except Exception as e:
+        return f"Произошла ошибка: {str(e)}"

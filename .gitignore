@@ -4,3 +4,4 @@ __pycache__/
 env/
 memory.json
 context.json
+plans.md
